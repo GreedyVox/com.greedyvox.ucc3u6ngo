@@ -353,6 +353,7 @@ namespace GreedyVox.NetCode.Character
                 BytePacker.WriteValuePacked(m_FastBufferWriter, AbilityFloatData);
             if (HasItemParameters)
             {
+                results |= m_ItemDirtySlot != 0;
                 BytePacker.WriteValuePacked(m_FastBufferWriter, m_ItemDirtySlot);
                 for (int i = 0; i < ParameterSlotCount; i++)
                 {

@@ -31,22 +31,16 @@ namespace GreedyVox.NetCode
             Connection.OnClientDisconnectCallback += ID =>
             {
                 m_NetworkSettings?.PlayDisconnect(m_AudioSource);
+                if (NetworkManager.Singleton == null) return;
                 if (NetworkManager.Singleton.IsServer)
                 {
-                    if (NetworkManager.Singleton == null
-                    || NetworkManager.Singleton.SpawnManager == null) return;
+                    if (NetworkManager.Singleton.SpawnManager == null) return;
                     var net = NetworkManager.Singleton.SpawnManager.GetPlayerNetworkObject(ID);
                     EventHandler.ExecuteEvent<ulong, NetworkObjectReference>("OnPlayerDisconnected", ID, net);
                     Debug.Log($"<color=white>Server Client Disconnected ID: [<b><color=red><b>{ID}</b></color></b>]</color>");
                 }
-                else
-                {
-#if UNITY_EDITOR
-                    UnityEditor.EditorApplication.isPlaying = false;
-#else
-                    Application.Quit();
-#endif
-                }
+                else if (!NetworkManager.Singleton.ShutdownInProgress)
+                    Quit();
             };
             Connection.OnClientConnectedCallback += ID =>
             {

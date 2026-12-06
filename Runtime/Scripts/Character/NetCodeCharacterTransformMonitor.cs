@@ -32,6 +32,7 @@ namespace GreedyVox.NetCode.Character
         private UltimateCharacterLocomotion m_CharacterLocomotion;
         private Quaternion m_NetworkPlatformPrevRotationOffset, m_NetworkPlatformRotationOffset, m_NetworkRotation;
         private Vector3 m_NetworkPlatformRelativePosition, m_NetworkPlatformPrevRelativePosition, m_NetworkPosition, m_NetworkScale;
+        private Vector3 m_NetworkWorldPosition, m_NetworkPositionDelta;
         /// <summary>
         /// Specifies which transform objects are dirty.
         /// </summary>
@@ -50,7 +51,7 @@ namespace GreedyVox.NetCode.Character
             m_Transform = transform;
             m_MaxBufferSize = MaxBufferSize();
             m_NetworkScale = m_Transform.localScale;
-            m_NetworkPosition = m_Transform.position;
+            m_NetworkPosition = m_NetworkWorldPosition = m_Transform.position;
             m_NetworkRotation = m_Transform.rotation;
             m_NetworkSettings = NetCodeManager.Instance.NetworkSettings;
             m_CharacterFootEffects = gameObject.GetCachedComponent<CharacterFootEffects>();
@@ -248,13 +249,14 @@ namespace GreedyVox.NetCode.Character
                 }
                 if ((m_Flag & (byte)TransformDirtyFlags.Position) != 0)
                 {
-                    ByteUnpacker.ReadValuePacked(reader, out m_NetworkPosition);
-                    ByteUnpacker.ReadValuePacked(reader, out Vector3 velocity);
+                    ByteUnpacker.ReadValuePacked(reader, out m_NetworkWorldPosition);
+                    ByteUnpacker.ReadValuePacked(reader, out m_NetworkPositionDelta);
+                    m_NetworkPosition = m_NetworkWorldPosition;
                     // Account for the lag.
                     if (!m_InitialSync)
                     {
                         var lag = Mathf.Abs(NetworkManager.Singleton.LocalTime.TimeAsFloat - m_NetCodeTime);
-                        m_NetworkPosition += velocity * lag;
+                        m_NetworkPosition += m_NetworkPositionDelta * lag;
                     };
                     m_InitialSync = false;
                 }
@@ -297,6 +299,8 @@ namespace GreedyVox.NetCode.Character
                     m_NetworkRotation = MathUtility.InverseTransformQuaternion(m_CharacterLocomotion.MovingPlatform.rotation, m_Transform.rotation);
                     BytePacker.WriteValuePacked(m_FastBufferWriter, m_NetworkRotation.eulerAngles);
                 }
+                if (IsOwner)
+                    m_NetworkWorldPosition = m_Transform.position;
             }
             else
             {
@@ -304,8 +308,19 @@ namespace GreedyVox.NetCode.Character
                 BytePacker.WriteValuePacked(m_FastBufferWriter, flag);
                 if ((flag & (byte)TransformDirtyFlags.Position) != 0)
                 {
-                    BytePacker.WriteValuePacked(m_FastBufferWriter, m_Transform.position);
-                    BytePacker.WriteValuePacked(m_FastBufferWriter, m_Transform.position - m_NetworkPosition);
+                    if (IsServer && !IsOwner)
+                    {
+                        // Relay the owner's sample before any local interpolation or lag compensation.
+                        BytePacker.WriteValuePacked(m_FastBufferWriter, m_NetworkWorldPosition);
+                        BytePacker.WriteValuePacked(m_FastBufferWriter, m_NetworkPositionDelta);
+                    }
+                    else
+                    {
+                        var position = m_Transform.position;
+                        BytePacker.WriteValuePacked(m_FastBufferWriter, position);
+                        BytePacker.WriteValuePacked(m_FastBufferWriter, position - m_NetworkWorldPosition);
+                        m_NetworkPosition = m_NetworkWorldPosition = position;
+                    }
                 }
                 if ((flag & (byte)TransformDirtyFlags.Rotation) != 0)
                     BytePacker.WriteValuePacked(m_FastBufferWriter, m_Transform.eulerAngles);
@@ -344,10 +359,7 @@ namespace GreedyVox.NetCode.Character
             {
                 // Determine the changed objects before sending them.
                 if (m_Transform.position != m_NetworkPosition)
-                {
                     m_Flag |= (byte)TransformDirtyFlags.Position;
-                    m_NetworkPosition = m_Transform.position;
-                }
                 if (m_Transform.rotation != m_NetworkRotation)
                 {
                     m_Flag |= (byte)TransformDirtyFlags.Rotation;
@@ -367,6 +379,8 @@ namespace GreedyVox.NetCode.Character
         private void OnRespawn()
         {
             m_NetworkPosition = m_Transform.position;
+            if (IsOwner)
+                m_NetworkWorldPosition = m_NetworkPosition;
             m_NetworkRotation = m_Transform.rotation;
         }
         /// <summary>
@@ -376,6 +390,8 @@ namespace GreedyVox.NetCode.Character
         private void OnImmediateTransformChange(bool snapAnimator)
         {
             m_NetworkPosition = m_Transform.position;
+            if (IsOwner)
+                m_NetworkWorldPosition = m_NetworkPosition;
             m_NetworkRotation = m_Transform.rotation;
         }
     }
